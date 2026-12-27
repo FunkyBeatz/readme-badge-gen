@@ -1,0 +1,55 @@
+{
+  "name": "readme-badge-gen",
+  "version": "1.0.0",
+  "description": "Zero-config CLI that generates Shields.io Markdown badges for your README",
+  "type": "module",
+  "bin": {
+    "readme-badge-gen": "./dist/src/cli.js"
+  },
+  "main": "./dist/src/index.js",
+  "types": "./dist/src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "import": "./dist/src/index.js"
+    }
+  },
+  "files": [
+    "dist/src",
+    "LICENSE",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node scripts/run-tests.mjs",
+    "prepack": "npm run build"
+  },
+  "keywords": [
+    "readme",
+    "badge",
+    "badges",
+    "shields",
+    "shields.io",
+    "cli",
+    "markdown",
+    "github"
+  ],
+  "author": "FunkyBeatz",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/FunkyBeatz/readme-badge-gen.git"
+  },
+  "bugs": {
+    "url": "https://github.com/FunkyBeatz/readme-badge-gen/issues"
+  },
+  "homepage": "https://github.com/FunkyBeatz/readme-badge-gen#readme",
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "typescript": "^5.7.2"
+  }
+}

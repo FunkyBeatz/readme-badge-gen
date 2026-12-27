@@ -1,0 +1,5 @@
+[core]
+	repositoryformatversion = 0
+[remote "origin"]
+	url = https://github.com/FunkyBeatz/workflow-demo.git
+	fetch = +refs/heads/*:refs/remotes/origin/*
