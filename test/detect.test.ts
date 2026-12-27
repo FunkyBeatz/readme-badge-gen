@@ -11,7 +11,7 @@ import { detectPackageJson } from "../src/detect/package-json.js";
 import { detectProject } from "../src/detect/project.js";
 import { detectPyProject } from "../src/detect/pyproject.js";
 import { detectWorkflows } from "../src/detect/workflows.js";
-import { fixture } from "./helpers.js";
+import { fixture, materializeFixture } from "./helpers.js";
 
 describe("package.json detection", () => {
   it("parses Node/TS package metadata", async () => {
@@ -85,19 +85,22 @@ describe("git remote detection", () => {
   });
 
   it("detects HTTPS remote from fixture", async () => {
-    const remote = await detectGitHubRemote(fixture("git-https"));
+    const dir = await materializeFixture("git-https");
+    const remote = await detectGitHubRemote(dir);
     assert.equal(remote?.owner, "FunkyBeatz");
     assert.equal(remote?.repo, "demo-https");
   });
 
   it("detects SSH remote from fixture", async () => {
-    const remote = await detectGitHubRemote(fixture("git-ssh"));
+    const dir = await materializeFixture("git-ssh");
+    const remote = await detectGitHubRemote(dir);
     assert.equal(remote?.owner, "FunkyBeatz");
     assert.equal(remote?.repo, "demo-ssh");
   });
 
   it("gracefully returns undefined when no remote exists", async () => {
-    const remote = await detectGitHubRemote(fixture("git-none"));
+    const dir = await materializeFixture("git-none");
+    const remote = await detectGitHubRemote(dir);
     assert.equal(remote, undefined);
   });
 });
@@ -155,7 +158,8 @@ describe("detectProject integration", () => {
   });
 
   it("detects workflows and GitHub remote together", async () => {
-    const project = await detectProject(fixture("workflows"));
+    const dir = await materializeFixture("workflows");
+    const project = await detectProject(dir);
     assert.equal(project.github?.repo, "workflow-demo");
     assert.equal(project.workflows.length, 2);
   });

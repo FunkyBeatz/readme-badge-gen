@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
-import { fixture } from "./helpers.js";
+import { fixture, materializeFixture } from "./helpers.js";
 
 // Compiled file lives at dist/test/cli.test.js → repo root is ../..
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -147,12 +147,8 @@ describe("CLI end-to-end", () => {
   });
 
   it("emits build badge when workflows + remote exist", async () => {
-    const result = await runCli([
-      "--dir",
-      fixture("workflows"),
-      "--only",
-      "build",
-    ]);
+    const dir = await materializeFixture("workflows");
+    const result = await runCli(["--dir", dir, "--only", "build"]);
     assert.equal(result.code, 0);
     assert.match(result.stdout, /workflow\/status\/FunkyBeatz\/workflow-demo\/ci\.yml/);
   });
