@@ -1,0 +1,10 @@
+[project]
+name = "demo-python-pkg"
+version = "1.2.0"
+description = "Demo Python package for badge generation tests"
+license = { text = "BSD-3-Clause" }
+requires-python = ">=3.10"
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
