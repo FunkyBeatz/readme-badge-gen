@@ -90,6 +90,66 @@ Body
       )
     );
   });
+
+  it("throws on unpaired start marker without modifying intent", () => {
+    const input = `# Title
+
+${MARKER_START}
+
+Body
+`;
+    assert.throws(
+      () => injectBadges(input, BADGES_A),
+      /unpaired <!-- readme-badge-gen:start -->/
+    );
+  });
+
+  it("throws on unpaired end marker", () => {
+    const input = `# Title
+
+${MARKER_END}
+
+Body
+`;
+    assert.throws(
+      () => injectBadges(input, BADGES_A),
+      /unpaired <!-- readme-badge-gen:end -->/
+    );
+  });
+
+  it("throws when end appears before start", () => {
+    const input = `# Title
+
+${MARKER_END}
+${MARKER_START}
+
+Body
+`;
+    assert.throws(
+      () => injectBadges(input, BADGES_A),
+      /unpaired <!-- readme-badge-gen:end -->/
+    );
+  });
+
+  it("still ignores unpaired markers inside fenced code blocks", () => {
+    const input = `# Title
+
+\`\`\`markdown
+<!-- readme-badge-gen:start -->
+\`\`\`
+
+Body
+`;
+    const output = injectBadges(input, BADGES_A);
+    assert.match(
+      output,
+      /^# Title\n\n<!-- readme-badge-gen:start -->\n/
+    );
+    assert.equal(
+      (output.match(/<!-- readme-badge-gen:start -->/g) ?? []).length,
+      2
+    );
+  });
 });
 
 describe("injectBadgesIntoFile", () => {
@@ -116,5 +176,18 @@ describe("injectBadgesIntoFile", () => {
       (afterUpdate.match(/readme-badge-gen:start/g) ?? []).length,
       1
     );
+  });
+
+  it("does not write when markers are unpaired", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "rbg-"));
+    const readme = join(dir, "README.md");
+    const original = `# Fixture\n\n${MARKER_START}\n\nDocs here.\n`;
+    await writeFile(readme, original, "utf8");
+
+    await assert.rejects(
+      () => injectBadgesIntoFile(readme, BADGES_A, { write: true }),
+      /unpaired <!-- readme-badge-gen:start -->/
+    );
+    assert.equal(await readFile(readme, "utf8"), original);
   });
 });

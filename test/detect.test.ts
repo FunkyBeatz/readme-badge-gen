@@ -32,6 +32,14 @@ describe("Cargo.toml detection", () => {
     assert.equal(cargo!.version, "0.4.1");
     assert.equal(cargo!.license, "Apache-2.0");
   });
+
+  it("inherits version and license from a parent workspace Cargo.toml", async () => {
+    const cargo = await detectCargo(fixture("rust-workspace", "crates", "foo"));
+    assert.ok(cargo);
+    assert.equal(cargo!.name, "demo-workspace-foo");
+    assert.equal(cargo!.version, "0.9.0");
+    assert.equal(cargo!.license, "MIT");
+  });
 });
 
 describe("pyproject.toml detection", () => {
@@ -148,6 +156,14 @@ describe("detectProject integration", () => {
     assert.equal(project.ecosystem, "rust");
     assert.equal(project.language, "Rust");
     assert.equal(project.name, "demo-rust-crate");
+  });
+
+  it("detects a nested Cargo workspace member with inherited fields", async () => {
+    const project = await detectProject(fixture("rust-workspace", "crates", "foo"));
+    assert.equal(project.ecosystem, "rust");
+    assert.equal(project.name, "demo-workspace-foo");
+    assert.equal(project.version, "0.9.0");
+    assert.equal(project.license, "MIT");
   });
 
   it("detects a Python project", async () => {

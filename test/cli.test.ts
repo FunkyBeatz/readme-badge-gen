@@ -137,6 +137,16 @@ describe("CLI end-to-end", () => {
     assert.equal(rust.code, 0);
     assert.match(rust.stdout, /crates\/v\/demo-rust-crate/);
 
+    const workspaceMember = await runCli([
+      "--dir",
+      fixture("rust-workspace", "crates", "foo"),
+      "--only",
+      "version,license",
+    ]);
+    assert.equal(workspaceMember.code, 0);
+    assert.match(workspaceMember.stdout, /crates\/v\/demo-workspace-foo/);
+    assert.match(workspaceMember.stdout, /badge\/license-MIT-blue/);
+
     const py = await runCli([
       "--dir",
       fixture("python-pkg"),
@@ -145,6 +155,33 @@ describe("CLI end-to-end", () => {
     ]);
     assert.equal(py.code, 0);
     assert.match(py.stdout, /pypi\/v\/demo-python-pkg/);
+  });
+
+  it("fails cleanly on unpaired inject markers without writing", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "rbg-unpaired-"));
+    await writeFile(
+      join(dir, "package.json"),
+      JSON.stringify({
+        name: "unpaired-demo",
+        version: "1.0.0",
+        license: "MIT",
+      }),
+      "utf8"
+    );
+    const original = "# Unpaired\n\n<!-- readme-badge-gen:start -->\n\nBody\n";
+    await writeFile(join(dir, "README.md"), original, "utf8");
+
+    const unpairedStart = await runCli(["--dir", dir, "--inject"], dir);
+    assert.equal(unpairedStart.code, 1);
+    assert.match(unpairedStart.stderr, /unpaired <!-- readme-badge-gen:start -->/);
+    assert.equal(await readFile(join(dir, "README.md"), "utf8"), original);
+
+    const endOnly = "# Unpaired\n\n<!-- readme-badge-gen:end -->\n\nBody\n";
+    await writeFile(join(dir, "README.md"), endOnly, "utf8");
+    const unpairedEnd = await runCli(["--dir", dir, "--inject"], dir);
+    assert.equal(unpairedEnd.code, 1);
+    assert.match(unpairedEnd.stderr, /unpaired <!-- readme-badge-gen:end -->/);
+    assert.equal(await readFile(join(dir, "README.md"), "utf8"), endOnly);
   });
 
   it("emits build badge when workflows + remote exist", async () => {

@@ -6,6 +6,11 @@ export const MARKER_END = "<!-- readme-badge-gen:end -->";
 const START_LINE = /^ {0,3}<!--\s*readme-badge-gen:start\s*-->[ \t]*$/;
 const END_LINE = /^ {0,3}<!--\s*readme-badge-gen:end\s*-->[ \t]*$/;
 
+const UNPAIRED_START =
+  `Found unpaired ${MARKER_START} in README. Add a matching ${MARKER_END} on its own line (outside code fences), or remove the orphan marker.`;
+const UNPAIRED_END =
+  `Found unpaired ${MARKER_END} in README. Add a matching ${MARKER_START} before it on its own line (outside code fences), or remove the orphan marker.`;
+
 interface Line {
   text: string;
   start: number;
@@ -40,7 +45,10 @@ function scanLines(source: string): Line[] {
   return lines;
 }
 
-/** Find the first whole-line marker block outside fenced code blocks. */
+/**
+ * Find the first whole-line marker block outside fenced code blocks.
+ * Throws if markers are unpaired or appear out of order outside fences.
+ */
 export function findInjectableMarkerBlock(
   readmeContents: string
 ): { start: number; end: number; match: string } | undefined {
@@ -48,8 +56,10 @@ export function findInjectableMarkerBlock(
   for (const line of scanLines(readmeContents)) {
     if (line.fenced) continue;
     if (START_LINE.test(line.text)) {
+      if (open) throw new Error(UNPAIRED_START);
       open = line;
-    } else if (open && END_LINE.test(line.text)) {
+    } else if (END_LINE.test(line.text)) {
+      if (!open) throw new Error(UNPAIRED_END);
       return {
         start: open.start,
         end: line.end,
@@ -57,6 +67,7 @@ export function findInjectableMarkerBlock(
       };
     }
   }
+  if (open) throw new Error(UNPAIRED_START);
   return undefined;
 }
 
@@ -64,6 +75,7 @@ export function findInjectableMarkerBlock(
  * Inject or replace the badge block in README contents.
  * Inserts below the first `# ` heading when markers are absent.
  * Only whole-line marker pairs count; fenced code examples are ignored.
+ * Unpaired markers outside fences throw a clear error.
  */
 export function injectBadges(readmeContents: string, badgeMarkdown: string): string {
   const eol = readmeContents.includes("\r\n") ? "\r\n" : "\n";

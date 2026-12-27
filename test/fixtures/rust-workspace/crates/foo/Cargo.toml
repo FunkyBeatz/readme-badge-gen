@@ -1,0 +1,6 @@
+[package]
+name = "demo-workspace-foo"
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+description = "Nested workspace member inheriting package fields"
