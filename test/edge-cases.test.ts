@@ -53,6 +53,25 @@ name = 'real'
     assert.match(badge!.markdown, /badge\/version-3\.0\.0-blue/);
   });
 
+  it("resolves nested Cargo member inheritance from parent workspace", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "rbg-nested-"));
+    await mkdir(join(dir, "crates", "foo"), { recursive: true });
+    await writeFile(
+      join(dir, "Cargo.toml"),
+      '[workspace]\nmembers = ["crates/foo"]\n[workspace.package]\nversion = "4.2.0"\nlicense = "Apache-2.0"\n',
+      "utf8"
+    );
+    await writeFile(
+      join(dir, "crates", "foo", "Cargo.toml"),
+      '[package]\nname = "nested-foo"\nversion.workspace = true\nlicense.workspace = true\n',
+      "utf8"
+    );
+    const member = await detectProject(join(dir, "crates", "foo"));
+    assert.equal(member.name, "nested-foo");
+    assert.equal(member.version, "4.2.0");
+    assert.equal(member.license, "Apache-2.0");
+  });
+
   it("supports Poetry manifests and license classifiers", async () => {
     const p = await project({
       "pyproject.toml":

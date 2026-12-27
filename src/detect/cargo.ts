@@ -1,14 +1,44 @@
 import { readFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import type { CargoManifest } from "../types.js";
 import { inferLicenseFromText } from "./license.js";
 import { parseToml, tomlString, tomlValue, type TomlTable } from "./toml.js";
 
-function field(toml: TomlTable, key: string): string | undefined {
+/**
+ * Walk parent directories for a workspace root Cargo.toml that defines
+ * `[workspace.package]`, stopping at the filesystem root.
+ */
+async function workspacePackageField(
+  startDir: string,
+  key: string
+): Promise<string | undefined> {
+  let dir = resolve(startDir);
+  for (;;) {
+    const parent = dirname(dir);
+    if (parent === dir) return undefined;
+    dir = parent;
+    try {
+      const raw = await readFile(join(dir, "Cargo.toml"), "utf8");
+      const value = tomlString(parseToml(raw), "workspace", "package", key);
+      if (value !== undefined) return value;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+    }
+  }
+}
+
+async function field(
+  dir: string,
+  toml: TomlTable,
+  key: string
+): Promise<string | undefined> {
   const value = tomlString(toml, "package", key);
   if (value) return value;
   if (tomlValue(toml, "package", key, "workspace") === true) {
-    return tomlString(toml, "workspace", "package", key);
+    return (
+      tomlString(toml, "workspace", "package", key) ??
+      (await workspacePackageField(dir, key))
+    );
   }
   return undefined;
 }
@@ -29,9 +59,9 @@ export async function detectCargo(
   const virtualWorkspace = tomlValue(toml, "package") === undefined;
   let license = virtualWorkspace
     ? tomlString(toml, "workspace", "package", "license")
-    : field(toml, "license");
+    : await field(dir, toml, "license");
 
-  const licenseFile = field(toml, "license-file");
+  const licenseFile = await field(dir, toml, "license-file");
   if (!license && licenseFile) {
     try {
       license = inferLicenseFromText(await readFile(resolve(dir, licenseFile), "utf8"));
@@ -45,7 +75,7 @@ export async function detectCargo(
     name: tomlString(toml, "package", "name"),
     version: virtualWorkspace
       ? tomlString(toml, "workspace", "package", "version")
-      : field(toml, "version"),
+      : await field(dir, toml, "version"),
     license,
     publish: publish !== false && !(Array.isArray(publish) && publish.length === 0),
   };
