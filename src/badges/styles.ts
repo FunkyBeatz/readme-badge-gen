@@ -17,7 +17,7 @@ export function styleQuery(preset: StylePreset): string {
 export function styleColorParams(preset: StylePreset): string {
   if (preset === "minimal") {
     // Soft, muted defaults when Shields would otherwise pick loud colors
-    return "&color=555&labelColor=f5f5f5";
+    return "&color=6e7781&labelColor=24292f";
   }
   return "";
 }

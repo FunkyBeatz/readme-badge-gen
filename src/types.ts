@@ -32,6 +32,7 @@ export interface NodeManifest {
   license?: string;
   private?: boolean;
   typescript: boolean;
+  nodeEngine?: boolean;
 }
 
 /** Cargo.toml summary. */
@@ -39,6 +40,7 @@ export interface CargoManifest {
   name?: string;
   version?: string;
   license?: string;
+  publish?: boolean;
 }
 
 /** pyproject.toml summary. */
@@ -46,6 +48,7 @@ export interface PyProjectManifest {
   name?: string;
   version?: string;
   license?: string;
+  private?: boolean;
 }
 
 /** Full project detection result. */
@@ -55,6 +58,7 @@ export interface ProjectInfo {
   name?: string;
   version?: string;
   license?: string;
+  licenseFile?: string;
   language?: string;
   github?: GitHubRemote;
   workflows: WorkflowInfo[];

@@ -46,7 +46,7 @@ describe("style presets", () => {
         assert.match(badge.markdown, new RegExp(`style=${styleQuery(style)}`));
       }
       if (style === "minimal") {
-        assert.ok(badges.every((b) => b.markdown.includes("color=555")));
+        assert.ok(badges.every((b) => b.markdown.includes("color=6e7781")));
       }
     });
   }

@@ -1,9 +1,9 @@
 # readme-badge-gen
 
 <!-- readme-badge-gen:start -->
-[![License](https://img.shields.io/github/license/FunkyBeatz/readme-badge-gen?style=flat)](https://github.com/FunkyBeatz/readme-badge-gen/blob/HEAD/LICENSE)
+[![License](https://img.shields.io/badge/license-MIT-blue?style=flat)](https://github.com/FunkyBeatz/readme-badge-gen/blob/HEAD/LICENSE)
 [![npm version](https://img.shields.io/npm/v/readme-badge-gen?style=flat)](https://www.npmjs.com/package/readme-badge-gen)
-[![CI](https://img.shields.io/github/actions/workflow/status/FunkyBeatz/readme-badge-gen/ci.yml?style=flat&branch=main)](https://github.com/FunkyBeatz/readme-badge-gen/actions)
+[![CI](https://img.shields.io/github/actions/workflow/status/FunkyBeatz/readme-badge-gen/ci.yml?style=flat)](https://github.com/FunkyBeatz/readme-badge-gen/actions/workflows/ci.yml)
 [![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white&style=flat)](https://www.typescriptlang.org/)
 [![bundle size](https://img.shields.io/bundlephobia/minzip/readme-badge-gen?style=flat)](https://bundlephobia.com/package/readme-badge-gen)
 <!-- readme-badge-gen:end -->
@@ -54,8 +54,8 @@ npx readme-badge-gen --inject
 
 | Kind | Example |
 | --- | --- |
-| `license` | GitHub license or static SPDX badge |
-| `version` | npm / crates.io / PyPI / GitHub release |
+| `license` | Detected license (GitHub license badge if the file is unrecognized) |
+| `version` | npm / crates.io / PyPI; GitHub release or the manifest version otherwise |
 | `build` | GitHub Actions workflow status (when remote + workflow exist) |
 | `language` | TypeScript, JavaScript/Node, Rust, or Python |
 | `bundle-size` | Bundlephobia minzip (public npm packages) |
@@ -91,13 +91,20 @@ npx readme-badge-gen --exclude bundle-size
 
 ## README injection
 
-`--inject` (alias `--write`) updates badges between HTML comment markers named
-`readme-badge-gen:start` and `readme-badge-gen:end` (each on its own line).
+`--inject` (alias `--write`) updates badges between two HTML comment markers,
+each on its own line:
+
+```markdown
+<!-- readme-badge-gen:start -->
+…badges…
+<!-- readme-badge-gen:end -->
+```
 
 - If markers are missing, the block is inserted **below the first `#` heading**.
 - Re-running replaces only the marked block (idempotent).
 - Marker pairs inside fenced code blocks are ignored (so docs examples are safe).
-- Combine with `--dry-run` to preview the full README contents.
+- Combine with `--dry-run` to print the resulting README without writing it.
+- `--readme` paths are resolved relative to the project directory.
 
 ## Development
 

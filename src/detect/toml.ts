@@ -1,7 +1,7 @@
 /**
- * Minimal TOML subset reader for Cargo.toml / pyproject.toml.
- * Handles strings, booleans, numbers, inline tables, and dotted keys
- * well enough for the fields we care about — no runtime dependency.
+ * Dependency-free TOML reader covering the subset used by Cargo.toml and
+ * pyproject.toml: tables, arrays of tables, dotted and quoted keys, strings
+ * (including multi-line), multi-line arrays, and inline tables.
  */
 
 export type TomlValue =
@@ -13,175 +13,273 @@ export type TomlValue =
 
 export type TomlTable = { [key: string]: TomlValue };
 
-function stripComment(line: string): string {
-  let inSingle = false;
-  let inDouble = false;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-    if (ch === "'" && !inDouble) inSingle = !inSingle;
-    else if (ch === '"' && !inSingle) {
-      if (i === 0 || line[i - 1] !== "\\") inDouble = !inDouble;
-    } else if (ch === "#" && !inSingle && !inDouble) {
-      return line.slice(0, i).trimEnd();
+function newTable(): TomlTable {
+  return Object.create(null) as TomlTable;
+}
+
+function isTable(value: TomlValue | undefined): value is TomlTable {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+const ESCAPES: Record<string, string> = {
+  n: "\n",
+  t: "\t",
+  r: "\r",
+  b: "\b",
+  f: "\f",
+  '"': '"',
+  "\\": "\\",
+};
+
+function unescape(value: string): string {
+  return value.replace(/\\(u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|.)/g, (all, seq: string) => {
+    if (seq.length > 1) {
+      const code = parseInt(seq.slice(1), 16);
+      return code <= 0x10ffff ? String.fromCodePoint(code) : all;
     }
-  }
-  return line;
+    return ESCAPES[seq] ?? all;
+  });
 }
 
-function parseString(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (
-    (trimmed.startsWith('"""') && trimmed.endsWith('"""') && trimmed.length >= 6) ||
-    (trimmed.startsWith("'''") && trimmed.endsWith("'''") && trimmed.length >= 6)
-  ) {
-    return trimmed.slice(3, -3);
-  }
-  if (
-    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-    (trimmed.startsWith("'") && trimmed.endsWith("'"))
-  ) {
-    return trimmed.slice(1, -1).replace(/\\"/g, '"').replace(/\\'/g, "'");
-  }
-  return null;
-}
-
-function parseScalar(raw: string): TomlValue {
-  const trimmed = raw.trim();
-  const asString = parseString(trimmed);
-  if (asString !== null) return asString;
-  if (trimmed === "true") return true;
-  if (trimmed === "false") return false;
-  if (/^-?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(trimmed)) return Number(trimmed);
-  if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
-    return parseInlineTable(trimmed);
-  }
-  if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
-    return parseArray(trimmed);
-  }
-  // Bare strings (non-standard but common enough for license = MIT)
-  if (/^[A-Za-z0-9._+-]+$/.test(trimmed)) return trimmed;
-  return trimmed;
-}
-
-function splitTopLevel(content: string, delimiter: string): string[] {
+/** Split a key path on dots outside quotes and unquote each segment. */
+function splitKey(raw: string): string[] {
   const parts: string[] = [];
-  let depth = 0;
-  let inSingle = false;
-  let inDouble = false;
   let current = "";
-  for (let i = 0; i < content.length; i++) {
-    const ch = content[i];
-    if (ch === "'" && !inDouble) inSingle = !inSingle;
-    else if (ch === '"' && !inSingle) {
-      if (i === 0 || content[i - 1] !== "\\") inDouble = !inDouble;
-    } else if (!inSingle && !inDouble) {
-      if (ch === "{" || ch === "[") depth++;
-      else if (ch === "}" || ch === "]") depth--;
-      else if (ch === delimiter && depth === 0) {
-        parts.push(current);
-        current = "";
-        continue;
+  let quote: string | undefined;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i]!;
+    if (quote) {
+      if (ch === "\\" && quote === '"') {
+        current += raw[++i] ?? "";
+      } else if (ch === quote) {
+        quote = undefined;
+      } else {
+        current += ch;
       }
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+      current = current.trim();
+    } else if (ch === ".") {
+      parts.push(current.trim());
+      current = "";
+    } else {
+      current += ch;
     }
-    current += ch;
   }
-  if (current.trim()) parts.push(current);
+  parts.push(current.trim());
   return parts;
 }
 
-function parseInlineTable(raw: string): TomlTable {
-  const inner = raw.trim().slice(1, -1).trim();
-  const table: TomlTable = {};
-  if (!inner) return table;
-  for (const part of splitTopLevel(inner, ",")) {
-    const eq = part.indexOf("=");
-    if (eq === -1) continue;
-    const key = part.slice(0, eq).trim();
-    const value = parseScalar(part.slice(eq + 1));
-    setDotted(table, key, value);
+class Reader {
+  pos = 0;
+  constructor(readonly src: string) {}
+
+  get done(): boolean {
+    return this.pos >= this.src.length;
   }
-  return table;
-}
 
-function parseArray(raw: string): TomlValue[] {
-  const inner = raw.trim().slice(1, -1).trim();
-  if (!inner) return [];
-  return splitTopLevel(inner, ",").map((p) => parseScalar(p));
-}
+  peek(offset = 0): string {
+    return this.src[this.pos + offset] ?? "";
+  }
 
-function setDotted(target: TomlTable, keyPath: string, value: TomlValue): void {
-  const parts = keyPath.split(".").map((p) => p.trim());
-  let current: TomlTable = target;
-  for (let i = 0; i < parts.length - 1; i++) {
-    const part = parts[i]!;
-    const next = current[part];
-    if (!next || typeof next !== "object" || Array.isArray(next)) {
-      current[part] = {};
+  skipSpace(): void {
+    while (this.peek() === " " || this.peek() === "\t") this.pos++;
+  }
+
+  skipComment(): void {
+    if (this.peek() !== "#") return;
+    while (!this.done && this.peek() !== "\n") this.pos++;
+  }
+
+  skipBlank(): void {
+    for (;;) {
+      this.skipSpace();
+      this.skipComment();
+      if (this.peek() !== "\n") return;
+      this.pos++;
     }
-    current = current[part] as TomlTable;
   }
-  current[parts[parts.length - 1]!] = value;
+
+  skipLine(): void {
+    while (!this.done && this.peek() !== "\n") this.pos++;
+  }
+
+  readKey(): string | undefined {
+    const start = this.pos;
+    let quote: string | undefined;
+    while (!this.done && this.peek() !== "\n") {
+      const ch = this.peek();
+      if (quote) {
+        if (ch === "\\" && quote === '"') this.pos++;
+        else if (ch === quote) quote = undefined;
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (ch === "=") {
+        const key = this.src.slice(start, this.pos).trim();
+        this.pos++;
+        return key;
+      } else if (ch === "#" || ch === "}" || ch === ",") {
+        break;
+      }
+      this.pos++;
+    }
+    this.pos = start;
+    return undefined;
+  }
+
+  readString(): string {
+    const quote = this.peek();
+    const triple = quote.repeat(3);
+    if (this.src.startsWith(triple, this.pos)) {
+      this.pos += 3;
+      if (this.peek() === "\n") this.pos++;
+      let end = this.src.indexOf(triple, this.pos);
+      if (end === -1) end = this.src.length;
+      let raw = this.src.slice(this.pos, end);
+      this.pos = Math.min(this.src.length, end + 3);
+      if (quote === '"') raw = unescape(raw.replace(/\\[ \t]*\n\s*/g, ""));
+      return raw;
+    }
+    this.pos++;
+    const start = this.pos;
+    while (!this.done && this.peek() !== quote && this.peek() !== "\n") {
+      if (this.peek() === "\\" && quote === '"') this.pos++;
+      this.pos++;
+    }
+    const raw = this.src.slice(start, this.pos);
+    if (this.peek() === quote) this.pos++;
+    return quote === '"' ? unescape(raw) : raw;
+  }
+
+  readArray(): TomlValue[] {
+    this.pos++;
+    const items: TomlValue[] = [];
+    while (!this.done) {
+      this.skipBlank();
+      if (this.peek() === "]") {
+        this.pos++;
+        break;
+      }
+      if (this.peek() === ",") {
+        this.pos++;
+        continue;
+      }
+      if (this.done) break;
+      const before = this.pos;
+      items.push(this.readValue());
+      if (this.pos === before) this.pos++;
+    }
+    return items;
+  }
+
+  readInlineTable(): TomlTable {
+    this.pos++;
+    const table = newTable();
+    while (!this.done) {
+      this.skipBlank();
+      if (this.peek() === "}") {
+        this.pos++;
+        break;
+      }
+      if (this.peek() === ",") {
+        this.pos++;
+        continue;
+      }
+      const key = this.readKey();
+      if (key === undefined) {
+        this.skipLine();
+        break;
+      }
+      setPath(table, splitKey(key), this.readValue());
+    }
+    return table;
+  }
+
+  readValue(): TomlValue {
+    this.skipSpace();
+    const ch = this.peek();
+    if (ch === '"' || ch === "'") return this.readString();
+    if (ch === "[") return this.readArray();
+    if (ch === "{") return this.readInlineTable();
+    const start = this.pos;
+    while (!this.done && !",]}#\n".includes(this.peek())) this.pos++;
+    const raw = this.src.slice(start, this.pos).trim();
+    if (raw === "true") return true;
+    if (raw === "false") return false;
+    const numeric = raw.replace(/_/g, "");
+    if (/^[+-]?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(numeric)) return Number(numeric);
+    return raw;
+  }
 }
 
 function ensureTable(root: TomlTable, path: string[]): TomlTable {
   let current = root;
   for (const part of path) {
-    const next = current[part];
-    if (!next || typeof next !== "object" || Array.isArray(next)) {
-      current[part] = {};
+    let next = current[part];
+    if (Array.isArray(next)) next = next[next.length - 1];
+    if (!isTable(next)) {
+      next = newTable();
+      current[part] = next;
     }
-    current = current[part] as TomlTable;
+    current = next;
   }
   return current;
 }
 
-/** Parse a TOML document into nested plain objects. */
+function setPath(target: TomlTable, path: string[], value: TomlValue): void {
+  ensureTable(target, path.slice(0, -1))[path[path.length - 1]!] = value;
+}
+
+/** Parse a TOML document into nested tables. */
 export function parseToml(source: string): TomlTable {
-  const root: TomlTable = {};
+  const root = newTable();
   let current = root;
-  const lines = source.replace(/\r\n/g, "\n").split("\n");
+  const reader = new Reader(source.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n"));
 
-  for (const original of lines) {
-    const line = stripComment(original).trim();
-    if (!line) continue;
+  while (!reader.done) {
+    reader.skipBlank();
+    if (reader.done) break;
 
-    if (line.startsWith("[[") && line.endsWith("]]")) {
-      // Array-of-tables: keep last entry as an object for simple lookups
-      const path = line
-        .slice(2, -2)
-        .split(".")
-        .map((p) => p.trim());
-      const parentPath = path.slice(0, -1);
-      const key = path[path.length - 1]!;
-      const parent = ensureTable(root, parentPath);
-      const existing = parent[key];
-      const entry: TomlTable = {};
-      if (Array.isArray(existing)) {
-        existing.push(entry);
-      } else {
-        parent[key] = [entry];
+    if (reader.peek() === "[") {
+      const start = reader.pos;
+      reader.skipLine();
+      const header = reader.src.slice(start, reader.pos);
+      const array = header.match(/^\[\[(.+?)\]\]/);
+      const table = header.match(/^\[(.+?)\]/);
+      if (array) {
+        const path = splitKey(array[1]!);
+        const parent = ensureTable(root, path.slice(0, -1));
+        const key = path[path.length - 1]!;
+        const entry = newTable();
+        const existing = parent[key];
+        if (Array.isArray(existing)) existing.push(entry);
+        else parent[key] = [entry];
+        current = entry;
+      } else if (table) {
+        current = ensureTable(root, splitKey(table[1]!));
       }
-      current = entry;
       continue;
     }
 
-    if (line.startsWith("[") && line.endsWith("]")) {
-      const path = line
-        .slice(1, -1)
-        .split(".")
-        .map((p) => p.trim());
-      current = ensureTable(root, path);
-      continue;
-    }
-
-    const eq = line.indexOf("=");
-    if (eq === -1) continue;
-    const key = line.slice(0, eq).trim();
-    const value = parseScalar(line.slice(eq + 1));
-    setDotted(current, key, value);
+    const key = reader.readKey();
+    if (key !== undefined) setPath(current, splitKey(key), reader.readValue());
+    reader.skipLine();
   }
 
   return root;
+}
+
+/** Read any nested value from a TOML table. */
+export function tomlValue(
+  table: TomlTable | undefined,
+  ...path: string[]
+): TomlValue | undefined {
+  let current: TomlValue | undefined = table;
+  for (const key of path) {
+    if (!isTable(current)) return undefined;
+    current = current[key];
+  }
+  return current;
 }
 
 /** Read a nested string value from a TOML table. */
@@ -189,23 +287,14 @@ export function tomlString(
   table: TomlTable | undefined,
   ...path: string[]
 ): string | undefined {
-  if (!table) return undefined;
-  let current: TomlValue | undefined = table;
-  for (const key of path) {
-    if (!current || typeof current !== "object" || Array.isArray(current)) {
-      return undefined;
-    }
-    current = (current as TomlTable)[key];
-  }
+  const current = tomlValue(table, ...path);
   if (typeof current === "string") return current;
   if (typeof current === "number" || typeof current === "boolean") {
     return String(current);
   }
   // license = { text = "MIT" }
-  if (current && typeof current === "object" && !Array.isArray(current)) {
-    const obj = current as TomlTable;
-    if (typeof obj["text"] === "string") return obj["text"];
-    if (typeof obj["file"] === "string") return undefined;
+  if (isTable(current) && typeof current["text"] === "string") {
+    return current["text"];
   }
   return undefined;
 }

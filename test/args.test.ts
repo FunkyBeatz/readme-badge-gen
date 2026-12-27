@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { resolve } from "node:path";
 import { describe, it } from "node:test";
 import { parseArgs, parseBadgeList } from "../src/args.js";
 
@@ -28,7 +29,7 @@ describe("parseArgs", () => {
       ],
       "/proj"
     );
-    assert.equal(opts.dir, "/proj/packages/cli");
+    assert.equal(opts.dir, resolve("/proj", "packages/cli"));
     assert.equal(opts.style, "for-the-badge");
     assert.equal(opts.dryRun, true);
     assert.equal(opts.inject, true);

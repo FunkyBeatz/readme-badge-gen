@@ -92,7 +92,8 @@ describe("CLI end-to-end", () => {
       dir
     );
     assert.equal(result.code, 0);
-    assert.match(result.stdout, /Dry run/);
+    assert.match(result.stderr, /Dry run/);
+    assert.ok(result.stdout.startsWith("# Dry Run Demo\n"));
     assert.match(result.stdout, /readme-badge-gen:start/);
     const readme = await readFile(join(dir, "README.md"), "utf8");
     assert.equal(readme, "# Dry Run Demo\n\nBody\n");

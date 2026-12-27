@@ -1,33 +1,15 @@
 #!/usr/bin/env node
 import { readFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 import { HELP_TEXT, parseArgs } from "./args.js";
 import { formatBadgeBlock, generateBadges } from "./badges/generate.js";
 import { detectProject } from "./detect/project.js";
-import { injectBadgesIntoFile, MARKER_END, MARKER_START } from "./inject.js";
+import { injectBadgesIntoFile } from "./inject.js";
 
 async function readPackageVersion(): Promise<string> {
-  try {
-    const here = dirname(fileURLToPath(import.meta.url));
-    // dist/cli.js -> ../package.json ; also works from src via tsx-like runs
-    const candidates = [
-      join(here, "..", "package.json"),
-      join(here, "..", "..", "package.json"),
-    ];
-    for (const candidate of candidates) {
-      try {
-        const raw = await readFile(candidate, "utf8");
-        const pkg = JSON.parse(raw) as { version?: string };
-        if (pkg.version) return pkg.version;
-      } catch {
-        // try next
-      }
-    }
-  } catch {
-    // fall through
-  }
-  return "0.0.0";
+  // dist/src/cli.js -> package.json at the package root
+  const raw = await readFile(new URL("../../package.json", import.meta.url), "utf8");
+  return (JSON.parse(raw) as { version: string }).version;
 }
 
 async function main(argv: string[]): Promise<number> {
@@ -36,7 +18,7 @@ async function main(argv: string[]): Promise<number> {
     options = parseArgs(argv);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    process.stderr.write(`Error: ${message}\n\n${HELP_TEXT}`);
+    process.stderr.write(`Error: ${message}\nRun readme-badge-gen --help for usage.\n`);
     return 1;
   }
 
@@ -60,38 +42,38 @@ async function main(argv: string[]): Promise<number> {
 
   if (badges.length === 0) {
     process.stderr.write(
-      "No badges could be generated for this project. Check manifests, license, and git remote.\n"
+      "No badges could be generated for this project. Check manifests, license, git remote, and filters.\n"
     );
+    return 1;
   }
 
   if (options.inject) {
     const readmePath = resolve(options.dir, options.readme);
+    const next = await injectBadgesIntoFile(readmePath, block, {
+      write: !options.dryRun,
+    });
     if (options.dryRun) {
-      const preview = await injectBadgesIntoFile(readmePath, block, {
-        write: false,
-      });
-      process.stdout.write(
-        `# Dry run — would write to ${readmePath}\n\n${preview}`
-      );
+      process.stderr.write(`Dry run: preview of ${readmePath} (no files written)\n`);
+      process.stdout.write(next);
       return 0;
     }
-
-    await injectBadgesIntoFile(readmePath, block, { write: true });
     process.stdout.write(
-      `Updated ${readmePath} (${badges.length} badge${badges.length === 1 ? "" : "s"} between ${MARKER_START} … ${MARKER_END})\n`
+      `Updated ${readmePath} with ${badges.length} badge${badges.length === 1 ? "" : "s"}.\n`
     );
     return 0;
   }
 
   if (options.dryRun) {
-    process.stdout.write(`# Dry run — badges only (no files written)\n\n`);
+    process.stderr.write("Dry run: badge preview (no files written)\n");
   }
-
-  if (block) {
-    process.stdout.write(`${block}\n`);
-  }
+  process.stdout.write(`${block}\n`);
   return 0;
 }
 
-const exitCode = await main(process.argv.slice(2));
-process.exitCode = exitCode;
+try {
+  process.exitCode = await main(process.argv.slice(2));
+} catch (err) {
+  const message = err instanceof Error ? err.message : String(err);
+  process.stderr.write(`Error: ${message}\n`);
+  process.exitCode = 1;
+}

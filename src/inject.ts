@@ -3,63 +3,61 @@ import { readFile, writeFile } from "node:fs/promises";
 export const MARKER_START = "<!-- readme-badge-gen:start -->";
 export const MARKER_END = "<!-- readme-badge-gen:end -->";
 
-/** Match only whole-line marker pairs (docs / inline mentions are ignored). */
-const MARKER_BLOCK =
-  /^<!--\s*readme-badge-gen:start\s*-->[ \t]*\r?\n[\s\S]*?\r?\n<!--\s*readme-badge-gen:end\s*-->[ \t]*$/gm;
+const START_LINE = /^ {0,3}<!--\s*readme-badge-gen:start\s*-->[ \t]*$/;
+const END_LINE = /^ {0,3}<!--\s*readme-badge-gen:end\s*-->[ \t]*$/;
 
-/** Ranges covered by fenced Markdown code blocks (``` / ~~~). */
-function codeFenceRanges(source: string): Array<{ start: number; end: number }> {
-  const ranges: Array<{ start: number; end: number }> = [];
-  const fence = /^([`~]{3,}).*$/gm;
-  let open: RegExpExecArray | null = null;
-  let match: RegExpExecArray | null;
-  while ((match = fence.exec(source)) !== null) {
-    if (!open) {
-      open = match;
-      continue;
-    }
-    const openFence = open[1]!;
-    const closeFence = match[1]!;
-    if (
-      closeFence[0] === openFence[0] &&
-      closeFence.length >= openFence.length
-    ) {
-      ranges.push({ start: open.index, end: match.index + match[0].length });
-      open = null;
-    }
-  }
-  return ranges;
+interface Line {
+  text: string;
+  start: number;
+  end: number;
+  fenced: boolean;
 }
 
-function inRanges(
-  index: number,
-  ranges: Array<{ start: number; end: number }>
-): boolean {
-  return ranges.some((r) => index >= r.start && index < r.end);
+/** Split Markdown into lines, flagging those inside fenced code blocks. */
+function scanLines(source: string): Line[] {
+  const lines: Line[] = [];
+  let fence: string | undefined;
+  let offset = 0;
+  for (const raw of source.split("\n")) {
+    const text = raw.replace(/\r$/, "");
+    const start = offset;
+    offset += raw.length + 1;
+    const marker = text.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+    let fenced = fence !== undefined;
+    if (marker) {
+      const run = marker[1]!;
+      if (!fence) {
+        if (!(run[0] === "`" && marker[2]!.includes("`"))) {
+          fence = run;
+          fenced = true;
+        }
+      } else if (run[0] === fence[0] && run.length >= fence.length && !marker[2]!.trim()) {
+        fence = undefined;
+      }
+    }
+    lines.push({ text, start, end: start + text.length, fenced });
+  }
+  return lines;
 }
 
 /** Find the first whole-line marker block outside fenced code blocks. */
 export function findInjectableMarkerBlock(
   readmeContents: string
 ): { start: number; end: number; match: string } | undefined {
-  const fences = codeFenceRanges(readmeContents);
-  MARKER_BLOCK.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = MARKER_BLOCK.exec(readmeContents)) !== null) {
-    if (!inRanges(match.index, fences)) {
+  let open: Line | undefined;
+  for (const line of scanLines(readmeContents)) {
+    if (line.fenced) continue;
+    if (START_LINE.test(line.text)) {
+      open = line;
+    } else if (open && END_LINE.test(line.text)) {
       return {
-        start: match.index,
-        end: match.index + match[0].length,
-        match: match[0],
+        start: open.start,
+        end: line.end,
+        match: readmeContents.slice(open.start, line.end),
       };
     }
   }
   return undefined;
-}
-
-function wrapBadges(badgeMarkdown: string): string {
-  const body = badgeMarkdown.trim();
-  return `${MARKER_START}\n${body}\n${MARKER_END}`;
 }
 
 /**
@@ -67,37 +65,31 @@ function wrapBadges(badgeMarkdown: string): string {
  * Inserts below the first `# ` heading when markers are absent.
  * Only whole-line marker pairs count; fenced code examples are ignored.
  */
-export function injectBadges(
-  readmeContents: string,
-  badgeMarkdown: string
-): string {
-  const block = wrapBadges(badgeMarkdown);
-  const existing = findInjectableMarkerBlock(readmeContents);
+export function injectBadges(readmeContents: string, badgeMarkdown: string): string {
+  const eol = readmeContents.includes("\r\n") ? "\r\n" : "\n";
+  const body = badgeMarkdown.trim().replace(/\r?\n/g, eol);
+  const block = [MARKER_START, ...(body ? [body] : []), MARKER_END].join(eol);
 
+  const existing = findInjectableMarkerBlock(readmeContents);
   if (existing) {
-    return (
-      readmeContents.slice(0, existing.start) +
-      block +
-      readmeContents.slice(existing.end)
-    );
+    return readmeContents.slice(0, existing.start) + block + readmeContents.slice(existing.end);
   }
 
-  const lines = readmeContents.replace(/\r\n/g, "\n").split("\n");
-  const headingIndex = lines.findIndex((line) => /^#\s+/.test(line));
+  const lines = scanLines(readmeContents);
+  const headingIndex = lines.findIndex((l) => !l.fenced && /^ {0,3}#[ \t]+\S/.test(l.text));
 
   if (headingIndex === -1) {
-    const prefix = readmeContents.trimEnd();
-    return prefix ? `${prefix}\n\n${block}\n` : `${block}\n`;
+    const rest = readmeContents.replace(/^(?:[ \t]*\r?\n)+/, "");
+    return rest ? `${block}${eol}${eol}${rest}` : `${block}${eol}`;
   }
 
-  const before = lines.slice(0, headingIndex + 1);
-  const after = lines.slice(headingIndex + 1);
+  const heading = lines[headingIndex]!;
+  let next = headingIndex + 1;
+  while (next < lines.length && lines[next]!.text.trim() === "") next++;
 
-  while (after.length > 0 && after[0]!.trim() === "") {
-    after.shift();
-  }
-
-  return [...before, "", block, "", ...after].join("\n");
+  const before = readmeContents.slice(0, heading.end);
+  if (next >= lines.length) return `${before}${eol}${eol}${block}${eol}`;
+  return `${before}${eol}${eol}${block}${eol}${eol}${readmeContents.slice(lines[next]!.start)}`;
 }
 
 /** Read README, inject badges, optionally write back. Returns new contents. */
@@ -110,12 +102,11 @@ export async function injectBadgesIntoFile(
   try {
     existing = await readFile(readmePath, "utf8");
   } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
-    if (code !== "ENOENT") throw err;
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
   }
 
   const next = injectBadges(existing, badgeMarkdown);
-  if (options.write) {
+  if (options.write && next !== existing) {
     await writeFile(readmePath, next, "utf8");
   }
   return next;

@@ -3,8 +3,11 @@ import { join } from "node:path";
 import type { WorkflowInfo } from "../types.js";
 
 function extractWorkflowName(source: string): string | undefined {
-  const match = source.match(/^\s*name:\s*["']?(.+?)["']?\s*$/m);
-  return match?.[1]?.trim();
+  const match = source.match(/^name:[ \t]*(.+?)[ \t]*$/m);
+  return match?.[1]
+    ?.replace(/\s+#.*$/, "")
+    .replace(/^(["'])(.*)\1$/, "$2")
+    .trim();
 }
 
 /** Detect GitHub Actions workflows under .github/workflows. */
@@ -15,7 +18,7 @@ export async function detectWorkflows(dir: string): Promise<WorkflowInfo[]> {
     entries = await readdir(workflowsDir);
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
-    if (code === "ENOENT") return [];
+    if (code === "ENOENT" || code === "ENOTDIR") return [];
     throw err;
   }
 

@@ -1,19 +1,40 @@
 import type {
   Badge,
   BadgeKind,
+  GitHubRemote,
   ProjectInfo,
   StylePreset,
 } from "../types.js";
 import { styleColorParams, styleQuery } from "./styles.js";
 
+/** Percent-encode a value so it is safe inside a Markdown link target. */
+function encode(value: string): string {
+  return encodeURIComponent(value).replace(
+    /[!'()*]/g,
+    (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`
+  );
+}
+
 function encodePath(value: string): string {
-  return encodeURIComponent(value).replace(/%2F/gi, "/");
+  return value
+    .split("/")
+    .map((part) => encode(part).replace(/^%40/, "@"))
+    .join("/");
+}
+
+/** Escape a segment of a Shields.io static badge path. */
+function staticSegment(value: string): string {
+  return encode(value.replace(/-/g, "--").replace(/_/g, "__"));
+}
+
+function staticBadge(label: string, message: string | undefined, color: string): string {
+  const parts = [label, ...(message === undefined ? [] : [message])].map(staticSegment);
+  return `badge/${parts.join("-")}-${color}`;
 }
 
 function shieldUrl(path: string, style: StylePreset): string {
-  const base = `https://img.shields.io/${path}`;
   const sep = path.includes("?") ? "&" : "?";
-  return `${base}${sep}style=${styleQuery(style)}${styleColorParams(style)}`;
+  return `https://img.shields.io/${path}${sep}style=${styleQuery(style)}${styleColorParams(style)}`;
 }
 
 function md(alt: string, imageUrl: string, linkUrl?: string): string {
@@ -21,172 +42,127 @@ function md(alt: string, imageUrl: string, linkUrl?: string): string {
   return linkUrl ? `[${img}](${linkUrl})` : img;
 }
 
-function versionBadge(
-  project: ProjectInfo,
-  style: StylePreset
-): Badge | undefined {
-  const { ecosystem, name, github } = project;
-  if (ecosystem === "node" && name && !project.node?.private) {
-    const url = shieldUrl(`npm/v/${encodePath(name)}`, style);
-    return {
-      kind: "version",
-      label: "version",
-      markdown: md("npm version", url, `https://www.npmjs.com/package/${name}`),
-    };
-  }
-  if (ecosystem === "rust" && name) {
-    const url = shieldUrl(`crates/v/${encodePath(name)}`, style);
-    return {
-      kind: "version",
-      label: "version",
-      markdown: md(
-        "crates.io version",
-        url,
-        `https://crates.io/crates/${name}`
-      ),
-    };
-  }
-  if (ecosystem === "python" && name) {
-    const url = shieldUrl(`pypi/v/${encodePath(name)}`, style);
-    return {
-      kind: "version",
-      label: "version",
-      markdown: md("PyPI version", url, `https://pypi.org/project/${name}/`),
-    };
+function repoUrl(github: GitHubRemote): string {
+  return `https://github.com/${encodePath(github.owner)}/${encodePath(github.repo)}`;
+}
+
+function repoPath(github: GitHubRemote): string {
+  return `${encodePath(github.owner)}/${encodePath(github.repo)}`;
+}
+
+function versionBadge(project: ProjectInfo, style: StylePreset): Badge | undefined {
+  const { ecosystem, name, version, github } = project;
+  const make = (alt: string, path: string, link?: string): Badge => ({
+    kind: "version",
+    label: "version",
+    markdown: md(alt, shieldUrl(path, style), link),
+  });
+
+  if (name) {
+    const pkg = encodePath(name);
+    if (ecosystem === "node" && !project.node?.private) {
+      return make("npm version", `npm/v/${pkg}`, `https://www.npmjs.com/package/${pkg}`);
+    }
+    if (ecosystem === "rust" && project.cargo?.publish !== false) {
+      return make("crates.io version", `crates/v/${pkg}`, `https://crates.io/crates/${pkg}`);
+    }
+    if (ecosystem === "python" && !project.pyproject?.private) {
+      return make("PyPI version", `pypi/v/${pkg}`, `https://pypi.org/project/${pkg}/`);
+    }
   }
   if (github) {
-    const url = shieldUrl(
-      `github/v/release/${encodePath(github.owner)}/${encodePath(github.repo)}`,
-      style
+    return make(
+      "GitHub release",
+      `github/v/release/${repoPath(github)}`,
+      `${repoUrl(github)}/releases`
     );
-    return {
-      kind: "version",
-      label: "version",
-      markdown: md(
-        "GitHub release",
-        url,
-        `https://github.com/${github.owner}/${github.repo}/releases`
-      ),
-    };
   }
+  if (version) return make("version", staticBadge("version", version, "blue"));
   return undefined;
 }
 
-function licenseBadge(
-  project: ProjectInfo,
-  style: StylePreset
-): Badge | undefined {
-  const { license, github } = project;
-  if (github) {
-    const url = shieldUrl(
-      `github/license/${encodePath(github.owner)}/${encodePath(github.repo)}`,
-      style
-    );
-    return {
-      kind: "license",
-      label: "license",
-      markdown: md(
-        "License",
-        url,
-        `https://github.com/${github.owner}/${github.repo}/blob/HEAD/LICENSE`
-      ),
-    };
-  }
+function licenseBadge(project: ProjectInfo, style: StylePreset): Badge | undefined {
+  const { license, licenseFile, github } = project;
+  const link =
+    github && licenseFile
+      ? `${repoUrl(github)}/blob/HEAD/${encodePath(licenseFile)}`
+      : undefined;
+
+  let path: string;
   if (license) {
-    const url = shieldUrl(`badge/License-${encodePath(license)}-blue`, style);
-    return {
-      kind: "license",
-      label: "license",
-      markdown: md("License", url),
-    };
+    path = staticBadge("license", license, "blue");
+  } else if (github && licenseFile) {
+    path = `github/license/${repoPath(github)}`;
+  } else {
+    return undefined;
   }
-  return undefined;
+
+  return {
+    kind: "license",
+    label: "license",
+    markdown: md("License", shieldUrl(path, style), link),
+  };
 }
 
-function buildBadge(
-  project: ProjectInfo,
-  style: StylePreset
-): Badge | undefined {
+function buildBadge(project: ProjectInfo, style: StylePreset): Badge | undefined {
   const { github, workflows } = project;
   if (!github || workflows.length === 0) return undefined;
 
   // Prefer a workflow named ci / test / build, else the first one
+  const ciLike = /(^|[^a-z])(ci|tests?|build|checks?|main)([^a-z]|$)/i;
   const preferred =
-    workflows.find((w) => /^(ci|test|build|check)\b/i.test(w.fileName)) ??
-    workflows.find((w) => /\bci\b|\btest\b|\bbuild\b/i.test(w.name ?? "")) ??
+    workflows.find((w) => ciLike.test(w.fileName.replace(/\.ya?ml$/i, ""))) ??
+    workflows.find((w) => ciLike.test(w.name ?? "")) ??
     workflows[0]!;
 
-  const path = `github/actions/workflow/status/${encodePath(github.owner)}/${encodePath(github.repo)}/${encodePath(preferred.fileName)}`;
-  const url = `${shieldUrl(path, style)}&branch=main`;
-
+  const file = encode(preferred.fileName);
   return {
     kind: "build",
     label: "build",
     markdown: md(
       "CI",
-      url,
-      `https://github.com/${github.owner}/${github.repo}/actions`
+      shieldUrl(`github/actions/workflow/status/${repoPath(github)}/${file}`, style),
+      `${repoUrl(github)}/actions/workflows/${file}`
     ),
   };
 }
 
-function languageBadge(
-  project: ProjectInfo,
-  style: StylePreset
-): Badge | undefined {
-  const { language, ecosystem } = project;
+const LANGUAGES: Record<string, { color: string; logo: string; link: string }> = {
+  TypeScript: { color: "3178C6", logo: "typescript", link: "https://www.typescriptlang.org/" },
+  JavaScript: { color: "F7DF1E", logo: "javascript", link: "https://developer.mozilla.org/docs/Web/JavaScript" },
+  "Node.js": { color: "5FA04E", logo: "nodedotjs", link: "https://nodejs.org/" },
+  Rust: { color: "000000", logo: "rust", link: "https://www.rust-lang.org/" },
+  Python: { color: "3776AB", logo: "python", link: "https://www.python.org/" },
+};
+
+function languageBadge(project: ProjectInfo, style: StylePreset): Badge | undefined {
+  const { language } = project;
   if (!language) return undefined;
 
-  let path: string;
-  let alt: string;
-  let link: string | undefined;
+  const known = Object.hasOwn(LANGUAGES, language) ? LANGUAGES[language] : undefined;
+  const path = known
+    ? `${staticBadge(language, undefined, known.color)}?logo=${known.logo}&logoColor=white`
+    : staticBadge(language, undefined, "informational");
 
-  if (ecosystem === "node" && language === "TypeScript") {
-    path = "badge/TypeScript-3178C6?logo=typescript&logoColor=white";
-    alt = "TypeScript";
-    link = "https://www.typescriptlang.org/";
-  } else if (ecosystem === "node") {
-    path = "badge/Node.js-339933?logo=nodedotjs&logoColor=white";
-    alt = "Node.js";
-    link = "https://nodejs.org/";
-  } else if (ecosystem === "rust") {
-    path = "badge/Rust-000000?logo=rust&logoColor=white";
-    alt = "Rust";
-    link = "https://www.rust-lang.org/";
-  } else if (ecosystem === "python") {
-    path = "badge/Python-3776AB?logo=python&logoColor=white";
-    alt = "Python";
-    link = "https://www.python.org/";
-  } else {
-    path = `badge/${encodePath(language)}-informational`;
-    alt = language;
-  }
-
-  // For static badges, style must merge carefully with existing query
-  const url = shieldUrl(path, style);
   return {
     kind: "language",
     label: "language",
-    markdown: md(alt, url, link),
+    markdown: md(language, shieldUrl(path, style), known?.link),
   };
 }
 
-function bundleSizeBadge(
-  project: ProjectInfo,
-  style: StylePreset
-): Badge | undefined {
-  if (project.ecosystem !== "node") return undefined;
-  const name = project.name;
-  if (!name || project.node?.private) return undefined;
+function bundleSizeBadge(project: ProjectInfo, style: StylePreset): Badge | undefined {
+  const { name } = project;
+  if (project.ecosystem !== "node" || !name || project.node?.private) return undefined;
 
-  const url = shieldUrl(`bundlephobia/minzip/${encodePath(name)}`, style);
+  const pkg = encodePath(name);
   return {
     kind: "bundle-size",
     label: "bundle-size",
     markdown: md(
       "bundle size",
-      url,
-      `https://bundlephobia.com/package/${name}`
+      shieldUrl(`bundlephobia/minzip/${pkg}`, style),
+      `https://bundlephobia.com/package/${pkg}`
     ),
   };
 }

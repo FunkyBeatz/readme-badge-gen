@@ -19,6 +19,7 @@ export function parseBadgeList(raw: string): BadgeKind[] {
     .split(",")
     .map((p) => p.trim().toLowerCase())
     .filter(Boolean);
+  if (parts.length === 0) throw new Error("Expected at least one badge kind");
   const kinds: BadgeKind[] = [];
   for (const part of parts) {
     if (!isBadgeKind(part)) {

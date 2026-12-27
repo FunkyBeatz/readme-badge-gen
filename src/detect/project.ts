@@ -1,33 +1,19 @@
+import { stat } from "node:fs/promises";
 import { resolve } from "node:path";
-import type { Ecosystem, ProjectInfo } from "../types.js";
+import type { Ecosystem, NodeManifest, ProjectInfo } from "../types.js";
 import { detectCargo } from "./cargo.js";
 import { detectGitHubRemote } from "./git.js";
-import { detectLicense } from "./license.js";
+import { detectLicense, findLicenseFile } from "./license.js";
 import { detectPackageJson } from "./package-json.js";
 import { detectPyProject } from "./pyproject.js";
 import { detectWorkflows } from "./workflows.js";
 
-function pickEcosystem(
-  node: Awaited<ReturnType<typeof detectPackageJson>>,
-  cargo: Awaited<ReturnType<typeof detectCargo>>,
-  pyproject: Awaited<ReturnType<typeof detectPyProject>>
-): Ecosystem {
-  // Prefer the manifest that exists in the cwd; if several, prefer Node then Rust then Python.
-  if (node) return "node";
-  if (cargo) return "rust";
-  if (pyproject) return "python";
-  return "unknown";
-}
-
-function pickLanguage(
-  ecosystem: Ecosystem,
-  node?: Awaited<ReturnType<typeof detectPackageJson>>
-): string | undefined {
+function pickLanguage(ecosystem: Ecosystem, node?: NodeManifest): string | undefined {
   if (ecosystem === "rust") return "Rust";
   if (ecosystem === "python") return "Python";
   if (ecosystem === "node") {
     if (node?.typescript) return "TypeScript";
-    return "JavaScript";
+    return node?.nodeEngine ? "Node.js" : "JavaScript";
   }
   return undefined;
 }
@@ -35,44 +21,47 @@ function pickLanguage(
 /** Detect project metadata from a directory. */
 export async function detectProject(dir: string): Promise<ProjectInfo> {
   const resolved = resolve(dir);
-  const [node, cargo, pyproject, github, workflows] = await Promise.all([
+  const info = await stat(resolved).catch(() => undefined);
+  if (!info?.isDirectory()) {
+    throw new Error(`Project directory not found: ${resolved}`);
+  }
+
+  const [node, cargo, pyproject, github, workflows, licenseFile] = await Promise.all([
     detectPackageJson(resolved),
     detectCargo(resolved),
     detectPyProject(resolved),
     detectGitHubRemote(resolved),
     detectWorkflows(resolved),
+    findLicenseFile(resolved),
   ]);
 
-  const ecosystem = pickEcosystem(node, cargo, pyproject);
-  const language = pickLanguage(ecosystem, node);
+  // A private package.json next to a Rust or Python manifest is usually tooling.
+  const toolingOnly = node?.private && (cargo?.name || pyproject?.name);
+  const ecosystem: Ecosystem =
+    node && !toolingOnly
+      ? "node"
+      : cargo
+        ? "rust"
+        : pyproject
+          ? "python"
+          : "unknown";
 
-  const name =
-    (ecosystem === "node" ? node?.name : undefined) ??
-    (ecosystem === "rust" ? cargo?.name : undefined) ??
-    (ecosystem === "python" ? pyproject?.name : undefined) ??
-    node?.name ??
-    cargo?.name ??
-    pyproject?.name;
+  const primary =
+    ecosystem === "node" ? node : ecosystem === "rust" ? cargo : pyproject;
 
-  const version =
-    (ecosystem === "node" ? node?.version : undefined) ??
-    (ecosystem === "rust" ? cargo?.version : undefined) ??
-    (ecosystem === "python" ? pyproject?.version : undefined) ??
-    node?.version ??
-    cargo?.version ??
-    pyproject?.version;
-
-  const licenseFromManifest =
-    node?.license ?? cargo?.license ?? pyproject?.license;
-  const license = await detectLicense(resolved, licenseFromManifest);
+  const license = await detectLicense(
+    resolved,
+    primary?.license ?? node?.license ?? cargo?.license ?? pyproject?.license
+  );
 
   return {
     dir: resolved,
     ecosystem,
-    name,
-    version,
+    name: primary?.name,
+    version: primary?.version,
     license,
-    language,
+    licenseFile,
+    language: pickLanguage(ecosystem, node),
     github,
     workflows,
     node,
