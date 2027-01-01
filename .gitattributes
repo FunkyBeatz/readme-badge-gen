@@ -1,0 +1,13 @@
+# Keep text files LF in the working tree on every OS so shebangs, fixtures,
+# and Node sources behave the same under Windows and Unix checkouts.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.eot binary
