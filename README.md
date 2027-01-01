@@ -50,6 +50,60 @@ Something like this (your project fills in the real names):
 | Preview the README change first | `npx github:FunkyBeatz/readme-badge-gen --inject --dry-run` |
 | Write / update badges in README.md | `npx github:FunkyBeatz/readme-badge-gen --inject` |
 
+## What you need
+
+- **Node.js 18+** (matches `engines.node` in `package.json`).
+- **Git on your PATH** when installing via `npx github:...` (npm clones the repo with git).
+- Run it from your **project root** (or pass `--dir`), so the tool can see your manifests.
+- It reads whatever is present among:
+  - `package.json` (Node / npm)
+  - `Cargo.toml` (Rust / crates.io)
+  - `pyproject.toml` (Python / PyPI)
+  - `.git/config` remote (GitHub owner/repo for CI and release badges)
+  - `.github/workflows/*.yml` or `*.yaml` (CI / build badge)
+  - `LICENSE` (and common variants) when the manifest omits a license
+- For `--inject`, a `README.md` with a top-level `#` heading is ideal so the badge block lands under the title. If the file is missing, the tool creates one; if there is no `#` heading, the markers go at the top.
+- A GitHub `origin` remote is needed for CI and GitHub release badges. Without a remote, those badges are skipped (you still get license / language / static version when available).
+
+## Try it in 30 seconds
+
+1. Make a tiny sample project:
+
+```bash
+mkdir readme-badge-gen-demo
+cd readme-badge-gen-demo
+```
+
+2. Save this as `package.json` in that folder:
+
+```json
+{
+  "name": "readme-badge-gen-demo",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT"
+}
+```
+
+3. Add a fake GitHub remote, then preview badges (no files written):
+
+```bash
+git init
+git remote add origin https://github.com/example/readme-badge-gen-demo.git
+npx github:FunkyBeatz/readme-badge-gen --dry-run
+```
+
+Expected output:
+
+```text
+Dry run: badge preview (no files written)
+![License](https://img.shields.io/badge/license-MIT-blue?style=flat)
+[![GitHub release](https://img.shields.io/github/v/release/example/readme-badge-gen-demo?style=flat)](https://github.com/example/readme-badge-gen-demo/releases)
+[![JavaScript](https://img.shields.io/badge/JavaScript-F7DF1E?logo=javascript&logoColor=white&style=flat)](https://developer.mozilla.org/docs/Web/JavaScript)
+```
+
+`"private": true` skips npm version and Bundlephobia badges, which is what you want for an unpublished demo.
+
 ## Is it safe?
 
 - **100% local.** It only reads files in the folder you point it at.
@@ -60,10 +114,16 @@ Something like this (your project fills in the real names):
 
 | What happened | Quick fix |
 | --- | --- |
+| `npm error could not determine executable to run` or `404 Not Found` for `readme-badge-gen` | This tool is not on npm. Use `npx github:FunkyBeatz/readme-badge-gen`, not `npx readme-badge-gen`. |
 | `npx: command not found` | Install Node.js 18+ from [nodejs.org](https://nodejs.org/), then open a new terminal and try again. |
-| Missing markers or unpaired marker error | Make sure `<!-- readme-badge-gen:start -->` and `<!-- readme-badge-gen:end -->` both exist on their own lines outside code fences, or delete the orphan and re-run `--inject`. |
-| No badges detected | Run from the project root (or pass `--dir`), and check that you have a `package.json`, `Cargo.toml`, or `pyproject.toml`, plus a license / git remote if you want those badges. |
+| `No badges could be generated for this project. Check manifests, license, git remote, and filters.` | You are not in a project root the tool recognizes. `cd` into the folder with `package.json`, `Cargo.toml`, or `pyproject.toml` (or pass `--dir`). |
+| CI / GitHub release badges are missing | No usable GitHub remote was found. Add one, for example: `git remote add origin https://github.com/OWNER/REPO.git`, then re-run. CI also needs a workflow under `.github/workflows/`. |
+| `Error: Found unpaired <!-- readme-badge-gen:start --> in README...` (or the matching `end` message) | Make sure both `<!-- readme-badge-gen:start -->` and `<!-- readme-badge-gen:end -->` exist on their own lines outside code fences, or delete the orphan and re-run `--inject`. |
 | npm / Bundlephobia badge 404s for an unpublished package | Set `"private": true` in `package.json` so the tool skips npm version and Bundlephobia badges (and uses a GitHub release badge when a remote exists), or pass `--exclude bundle-size` and drop the npm version line until you publish. |
+| PowerShell splits `--only` / `--exclude` on commas | Quote the list: `npx github:FunkyBeatz/readme-badge-gen --only "license,version,build"`. |
+| PowerShell blocks `npx.ps1` (execution policy) | Run `npx.cmd github:FunkyBeatz/readme-badge-gen` instead, or adjust the execution policy for your user. |
+| `npx github:...` fails and git is missing | Install [Git for Windows](https://git-scm.com/download/win) (or git on your OS) and ensure `git` is on `PATH`. |
+| README uses Windows CRLF line endings | Fine. The tool preserves CRLF when injecting; keep each marker on its own line. |
 
 <details>
 <summary><strong>Power user flags, presets &amp; detection details (click to expand)</strong></summary>
