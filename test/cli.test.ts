@@ -19,6 +19,7 @@ async function runCli(
     const child = spawn(process.execPath, [cli, ...args], {
       cwd: cwd ?? root,
       env: process.env,
+      windowsHide: true,
     });
     let stdout = "";
     let stderr = "";

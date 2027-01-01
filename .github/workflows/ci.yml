@@ -7,8 +7,42 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node-version: [18, 20, 22]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build
+        run: npm run build
+
+      - name: Test
+        run: npm test
+
+  # GitHub-hosted macOS runners are scarce. Running these three Node jobs one at
+  # a time avoids queued jobs being cancelled before a runner is assigned.
+  build-macos:
+    name: build (macos-latest, ${{ matrix.node-version }})
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 1
       matrix:
         node-version: [18, 20, 22]
     steps:
@@ -32,3 +66,73 @@ jobs:
 
       - name: Test
         run: npm test
+
+  # Install from the published git ref the way end users will: npx github:...
+  # Use shell: bash on every OS so mktemp / SHA slicing stay portable.
+  npx-github:
+    name: npx github (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Resolve short commit SHA for npx
+        id: ref
+        shell: bash
+        run: |
+          # npm 10.8.2 can break when installing from a full 40-character commit SHA,
+          # while a 12-character SHA works.
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            # PR merge SHAs are not always fetchable as github:owner/repo#sha;
+            # the pushed PR head commit is reachable on this branch.
+            FULL_SHA="${{ github.event.pull_request.head.sha }}"
+          else
+            FULL_SHA="${{ github.sha }}"
+          fi
+          SHORT_SHA="${FULL_SHA:0:12}"
+          echo "full=$FULL_SHA" >> "$GITHUB_OUTPUT"
+          echo "short=$SHORT_SHA" >> "$GITHUB_OUTPUT"
+          echo "Using short SHA $SHORT_SHA (from $FULL_SHA)"
+
+      - name: npx github --help (clean cache)
+        shell: bash
+        env:
+          SHORT_SHA: ${{ steps.ref.outputs.short }}
+        run: |
+          set -euo pipefail
+          WORK=$(mktemp -d)
+          CACHE=$(mktemp -d)
+          cd "$WORK"
+          export npm_config_cache="$CACHE"
+          npx --yes "github:FunkyBeatz/readme-badge-gen#${SHORT_SHA}" --help
+
+      - name: npx github --dry-run against fixture (clean cache)
+        shell: bash
+        env:
+          SHORT_SHA: ${{ steps.ref.outputs.short }}
+        run: |
+          set -euo pipefail
+          WORK=$(mktemp -d)
+          CACHE=$(mktemp -d)
+          PROJECT="$WORK/project"
+          mkdir -p "$PROJECT/.git"
+          cd "$PROJECT"
+          export npm_config_cache="$CACHE"
+          cat > package.json <<'EOF'
+          {
+            "name": "ci-npx-fixture",
+            "version": "0.0.1",
+            "private": true,
+            "license": "MIT",
+            "engines": { "node": ">=18" }
+          }
+          EOF
+          printf '%s\n' 'MIT License' > LICENSE
+          printf '%s\n' '[remote "origin"]' '	url = https://github.com/example/ci-npx-fixture.git' > .git/config
+          npx --yes "github:FunkyBeatz/readme-badge-gen#${SHORT_SHA}" --dry-run

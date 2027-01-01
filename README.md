@@ -2,10 +2,9 @@
 
 <!-- readme-badge-gen:start -->
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat)](https://github.com/FunkyBeatz/readme-badge-gen/blob/HEAD/LICENSE)
-[![npm version](https://img.shields.io/npm/v/readme-badge-gen?style=flat)](https://www.npmjs.com/package/readme-badge-gen)
+[![GitHub release](https://img.shields.io/github/v/release/FunkyBeatz/readme-badge-gen?style=flat)](https://github.com/FunkyBeatz/readme-badge-gen/releases)
 [![CI](https://img.shields.io/github/actions/workflow/status/FunkyBeatz/readme-badge-gen/ci.yml?style=flat)](https://github.com/FunkyBeatz/readme-badge-gen/actions/workflows/ci.yml)
 [![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white&style=flat)](https://www.typescriptlang.org/)
-[![bundle size](https://img.shields.io/bundlephobia/minzip/readme-badge-gen?style=flat)](https://bundlephobia.com/package/readme-badge-gen)
 <!-- readme-badge-gen:end -->
 
 **Pretty README badges in one paste. No setup spiral.**
@@ -14,16 +13,16 @@ Point this at your project folder and it figures out the license, version, langu
 
 ## Paste this in your terminal
 
-No install needed. Just run it with `npx`:
+No install needed. Just run it with `npx` from GitHub:
 
 ```bash
-npx readme-badge-gen
+npx github:FunkyBeatz/readme-badge-gen
 ```
 
 Want it written into `README.md` for you?
 
 ```bash
-npx readme-badge-gen --inject
+npx github:FunkyBeatz/readme-badge-gen --inject
 ```
 
 ## When you need this
@@ -47,14 +46,14 @@ Something like this (your project fills in the real names):
 
 | What you want | Command |
 | --- | --- |
-| Just print the badges | `npx readme-badge-gen` |
-| Preview the README change first | `npx readme-badge-gen --inject --dry-run` |
-| Write / update badges in README.md | `npx readme-badge-gen --inject` |
+| Just print the badges | `npx github:FunkyBeatz/readme-badge-gen` |
+| Preview the README change first | `npx github:FunkyBeatz/readme-badge-gen --inject --dry-run` |
+| Write / update badges in README.md | `npx github:FunkyBeatz/readme-badge-gen --inject` |
 
 ## Is it safe?
 
 - **100% local.** It only reads files in the folder you point it at.
-- **Zero runtime dependencies.** The published package ships with no extra npm installs to trust.
+- **Zero runtime dependencies.** The package ships with no extra npm installs to trust.
 - **No login or tracking.** No accounts, no analytics, no network calls from the CLI itself.
 
 ## If something goes wrong
@@ -64,7 +63,7 @@ Something like this (your project fills in the real names):
 | `npx: command not found` | Install Node.js 18+ from [nodejs.org](https://nodejs.org/), then open a new terminal and try again. |
 | Missing markers or unpaired marker error | Make sure `<!-- readme-badge-gen:start -->` and `<!-- readme-badge-gen:end -->` both exist on their own lines outside code fences, or delete the orphan and re-run `--inject`. |
 | No badges detected | Run from the project root (or pass `--dir`), and check that you have a `package.json`, `Cargo.toml`, or `pyproject.toml`, plus a license / git remote if you want those badges. |
-| npm badge says not found before publishing | That is normal until the package is on npm. Keep the badge; it lights up after you publish. |
+| npm / Bundlephobia badge 404s for an unpublished package | Set `"private": true` in `package.json` so the tool skips npm version and Bundlephobia badges (and uses a GitHub release badge when a remote exists), or pass `--exclude bundle-size` and drop the npm version line until you publish. |
 
 <details>
 <summary><strong>Power user flags, presets &amp; detection details (click to expand)</strong></summary>
@@ -86,23 +85,25 @@ Something like this (your project fills in the real names):
 Filtering examples:
 
 ```bash
-npx readme-badge-gen --only license,version,build
-npx readme-badge-gen --exclude bundle-size
+npx github:FunkyBeatz/readme-badge-gen --only license,version,build
+npx github:FunkyBeatz/readme-badge-gen --exclude bundle-size
 ```
+
+`package.json` with `"private": true` skips npm version and Bundlephobia automatically. For a public but unpublished package, `--exclude bundle-size` drops the size badge; remove or avoid the npm version line until the package is on npm.
 
 ### Style presets
 
 ```bash
-npx readme-badge-gen --style flat            # default
-npx readme-badge-gen --style for-the-badge
-npx readme-badge-gen --style minimal         # flat-square + muted colors
+npx github:FunkyBeatz/readme-badge-gen --style flat            # default
+npx github:FunkyBeatz/readme-badge-gen --style for-the-badge
+npx github:FunkyBeatz/readme-badge-gen --style minimal         # flat-square + muted colors
 ```
 
 ### What it detects
 
 | Source | Used for |
 | --- | --- |
-| `package.json` | npm name/version/license, TypeScript vs JavaScript, bundle size |
+| `package.json` | npm name/version/license, TypeScript vs JavaScript, bundle size (`"private": true` skips npm version + Bundlephobia) |
 | `Cargo.toml` | crates.io name/version/license (including parent workspace `*.workspace = true` inheritance) |
 | `pyproject.toml` | PyPI name/version/license |
 | `.git/config` | GitHub owner/repo (HTTPS + SSH); skipped gracefully if missing |
@@ -117,7 +118,7 @@ npx readme-badge-gen --style minimal         # flat-square + muted colors
 | `version` | npm / crates.io / PyPI; GitHub release or the manifest version otherwise |
 | `build` | GitHub Actions workflow status (when remote + workflow exist) |
 | `language` | TypeScript, JavaScript/Node, Rust, or Python |
-| `bundle-size` | Bundlephobia minzip (public npm packages) |
+| `bundle-size` | Bundlephobia minzip (public npm packages only) |
 
 ### README injection rules
 

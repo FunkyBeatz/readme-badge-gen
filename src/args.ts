@@ -32,10 +32,10 @@ export function parseBadgeList(raw: string): BadgeKind[] {
   return kinds;
 }
 
-export const HELP_TEXT = `readme-badge-gen — zero-config Shields.io README badges
+export const HELP_TEXT = `readme-badge-gen - zero-config Shields.io README badges
 
 Usage:
-  npx readme-badge-gen [options]
+  npx github:FunkyBeatz/readme-badge-gen [options]
 
 Options:
   --dir <path>           Project directory (default: current working directory)
@@ -51,12 +51,16 @@ Options:
 Badge kinds:
   license, version, build, language, bundle-size
 
+Notes:
+  Node packages with "private": true skip npm version and bundle-size badges.
+  Use --exclude bundle-size (and drop npm version lines) for unpublished public packages.
+
 Examples:
-  npx readme-badge-gen
-  npx readme-badge-gen --style for-the-badge
-  npx readme-badge-gen --dry-run --inject
-  npx readme-badge-gen --inject --only license,version,build
-  npx readme-badge-gen --dir ./packages/cli --exclude bundle-size
+  npx github:FunkyBeatz/readme-badge-gen
+  npx github:FunkyBeatz/readme-badge-gen --style for-the-badge
+  npx github:FunkyBeatz/readme-badge-gen --dry-run --inject
+  npx github:FunkyBeatz/readme-badge-gen --inject --only license,version,build
+  npx github:FunkyBeatz/readme-badge-gen --dir ./packages/cli --exclude bundle-size
 `;
 
 function takeValue(
