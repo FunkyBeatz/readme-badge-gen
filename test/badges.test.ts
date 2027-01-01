@@ -125,6 +125,19 @@ describe("badge generation", () => {
     assert.match(badges[0]!.markdown, /github\/v\/release\/FunkyBeatz\/misc/);
   });
 
+  it("skips npm version and bundle-size for private Node packages", () => {
+    const project = sampleNodeProject();
+    project.node = { ...project.node!, private: true };
+    const badges = generateBadges(project);
+    assert.deepEqual(
+      badges.map((b) => b.kind),
+      ["license", "version", "build", "language"]
+    );
+    assert.match(badges[1]!.markdown, /github\/v\/release\/FunkyBeatz\/demo-node-ts/);
+    assert.ok(!badges.some((b) => b.markdown.includes("npm/v/")));
+    assert.ok(!badges.some((b) => b.kind === "bundle-size"));
+  });
+
   it("honors --only and --exclude", () => {
     const only = generateBadges(sampleNodeProject(), {
       only: ["license", "version"],
